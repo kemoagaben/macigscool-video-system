@@ -1,0 +1,84 @@
+version: '3.8'
+
+services:
+  # Backend API
+  api:
+    build: ./backend
+    container_name: macigscool_api
+    ports:
+      - "8000:8000"
+    environment:
+      - SUPABASE_URL=${SUPABASE_URL}
+      - SUPABASE_SERVICE_KEY=${SUPABASE_SERVICE_KEY}
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+      - HEYGEN_API_KEY=${HEYGEN_API_KEY}
+      - AWS_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID}
+      - AWS_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY}
+      - AWS_S3_BUCKET=${AWS_S3_BUCKET}
+      - AWS_REGION=${AWS_REGION}
+      - REDIS_URL=redis://redis:6379
+    volumes:
+      - ./backend:/app
+      - ./prompts:/app/prompts
+    depends_on:
+      - redis
+    restart: unless-stopped
+    networks:
+      - macigscool_network
+
+  # Redis (Task Queue)
+  redis:
+    image: redis:7-alpine
+    container_name: macigscool_redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    restart: unless-stopped
+    networks:
+      - macigscool_network
+
+  # Celery Worker (Background Tasks)
+  worker:
+    build: ./backend
+    container_name: macigscool_worker
+    command: celery -A worker worker --loglevel=info
+    environment:
+      - SUPABASE_URL=${SUPABASE_URL}
+      - SUPABASE_SERVICE_KEY=${SUPABASE_SERVICE_KEY}
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+      - HEYGEN_API_KEY=${HEYGEN_API_KEY}
+      - AWS_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID}
+      - AWS_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY}
+      - REDIS_URL=redis://redis:6379
+    volumes:
+      - ./backend:/app
+      - ./prompts:/app/prompts
+    depends_on:
+      - redis
+    restart: unless-stopped
+    networks:
+      - macigscool_network
+
+  # Nginx (Reverse Proxy - Production)
+  nginx:
+    image: nginx:alpine
+    container_name: macigscool_nginx
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf
+      - ./nginx/ssl:/etc/nginx/ssl
+    depends_on:
+      - api
+    restart: unless-stopped
+    networks:
+      - macigscool_network
+
+volumes:
+  redis_data:
+
+networks:
+  macigscool_network:
+    driver: bridge
